@@ -2,6 +2,8 @@
 
 namespace Websyspro\WorkerServer;
 
+use InvalidArgumentException;
+use stdClass;
 use Websyspro\Connection\Database;
 use Websyspro\Connection\Enums\DriverType;
 use Websyspro\Entity\Interfaces\CommandScript;
@@ -19,7 +21,6 @@ use Websyspro\Entity\Schemas\SqlServerEntityStructure;
 use Websyspro\Entity\Schemas\SqlServerEntityStructurePersisteds;
 use Websyspro\Entity\Schemas\SqlServerSchemaManager;
 use Websyspro\Utils\Collection;
-use Websyspro\Entity\Decorators\EntityList;
 use Websyspro\WorkerServer\Enums\LogContext;
 use Websyspro\WorkerServer\Enums\RequestMethod;
 use Websyspro\WorkerServer\Request;
@@ -42,23 +43,19 @@ use function sprintf;
 use function is_array;
 use function is_string;
 use function sizeof;
-use InvalidArgumentException;
 use ErrorException;
 use ReflectionClass;
 use ReflectionFunction;
 use ReflectionNamedType;
 use Throwable;
 use Closure;
-use stdClass;
 
 class WorkerServer 
 extends AbstractWorkerServer
 {
   private string $prefix;
   private array $routers = [];
-  private array $routersView = [];
   private array $middlewares = [];
-  private array $modulePaths = [];
 
   public function __construct(
   ){
@@ -103,24 +100,6 @@ extends AbstractWorkerServer
     return $this;
   }
 
-  private function registerViewRouter(
-    string $method,
-    string $path,
-    array $handler,
-    array $middlewares = []
-  ): WorkerServer {
-    $key = empty( $path ) || $path === "/"
-      ? sprintf( "%s /", $method )
-      : sprintf( "%s /%s", $method, trim( $path, "/" ) );
-
-    $this->routersView[ $key ] = [
-      $handler, $middlewares,
-    ];
-
-    Logger::info( "Mapper View {/{$path}, {$method}} route", LogContext::Route );
-    return $this;
-  }
-
   private function matchRoute(
     string $method, 
     string $requestPath,
@@ -151,83 +130,6 @@ extends AbstractWorkerServer
 
       [ $handler, $middlewares ] = $router;      
       return [ $handler, $params, $middlewares ];
-    }
-
-    return null;
-  }
-
-  private function matchViewRoute(
-    string $method,
-    string $requestPath,
-    array $paramNames = []
-  ): array|null {
-    foreach( $this->routersView as $key => $router ){
-      [ $routeMethod, $routePath ] = explode(
-        " ", $key, 2
-      );
-
-      if( $routeMethod !== $method ){
-        continue;
-      }
-
-      preg_match_all( "#:([a-zA-Z_]+)#", $routePath, $matches );
-      $paramNames = $matches[1];
-
-      $pattern = preg_replace( "#:([a-zA-Z_]+)#", '([^/]+)', $routePath );
-      $pattern = '#^' . $pattern . '$#';
-
-      if( !preg_match( $pattern, $requestPath, $values ) ){
-        continue;
-      }
-
-      $params = array_combine(
-        $paramNames, array_slice( $values, 1 )
-      ) ?: [];
-
-      [ $handler, $middlewares ] = $router;
-      return [ $handler, $params, $middlewares ];
-    }
-
-    return null;
-  }
-
-  private function serveAsset(
-    string $requestPath
-  ): Response|null {
-    foreach( $this->modulePaths as $modulePrefix => $modulePath ){
-      $assetPrefix = "/{$modulePrefix}/assets/";
-
-      if( !str_starts_with( $requestPath, $assetPrefix ) ){
-        continue;
-      }
-
-      $relativePath = substr( $requestPath, strlen( $assetPrefix ) );
-      $filePath     = rtrim( $modulePath, "/" ) . "/assets/" . $relativePath;
-
-      if( !file_exists( $filePath ) || !is_file( $filePath ) ){
-        continue;
-      }
-
-      $ext = strtolower( pathinfo( $filePath, PATHINFO_EXTENSION ) );
-      $mimeTypes = [
-        "css"   => "text/css",
-        "js"    => "application/javascript",
-        "png"   => "image/png",
-        "jpg"   => "image/jpeg",
-        "jpeg"  => "image/jpeg",
-        "gif"   => "image/gif",
-        "svg"   => "image/svg+xml",
-        "ico"   => "image/x-icon",
-        "woff"  => "font/woff",
-        "woff2" => "font/woff2",
-        "ttf"   => "font/ttf",
-        "eot"   => "application/vnd.ms-fontobject",
-      ];
-
-      $mime = $mimeTypes[ $ext ] ?? "application/octet-stream";
-      $content = file_get_contents( $filePath );
-
-      return ( new Response( 200, $content, [ "Content-Type" => $mime ] ) );
     }
 
     return null;
@@ -321,7 +223,7 @@ extends AbstractWorkerServer
           }
         }
 
-        foreach( $module->entities as $schemaManage ){
+        foreach( $module->entities as $entityClass ){
           $schemaManage = $this->schemaManager( 
             new ReflectionClass( 
               $entityClass
@@ -343,12 +245,6 @@ extends AbstractWorkerServer
         Logger::info( "Mapper Module {$refClass->getShortName()}", LogContext::Module );
         foreach( $module->controllers as $class ){
           $this->register( $class, $prefix );
-        }
-
-        foreach( $module->controllersView as $class ){
-          $moduleDir = dirname( ( new ReflectionClass( $strClass ) )->getFileName() );
-          $this->modulePaths[ $prefix ] = $moduleDir;
-          $this->registerView( $class, $prefix );
         }        
       }
     }
@@ -377,6 +273,8 @@ extends AbstractWorkerServer
     $controller = Controller::getInstance( $refClass );
     $controllerPrefix = Controller::getPrefix( $controller );
     $controllerMiddlewares = Controller::getMiddlewaresFromController( $refClass );
+
+
 
     Logger::info("{$refClass->getShortName()} {{$this->prefix}/{$prefix}/{$controllerPrefix}}", LogContext::Controller);
     
@@ -408,54 +306,14 @@ extends AbstractWorkerServer
         }
       }
 
+      // clear ControllerPaths after processing all request types for this method
       $controllerPaths = [];
     }
 
     return $this;
   }
 
-  public function registerView(
-    string $class,
-    string|null $prefix = null,
-    array $controllerPaths = [],
-    array $controllerMiddlewares = []
-  ): WorkerServer {
-    $refClass = new ReflectionClass( $class );
 
-    $controller           = Controller::getInstance( $refClass );
-    $controllerPrefix     = Controller::getPrefix( $controller );
-    $controllerMiddlewares = Controller::getMiddlewaresFromController( $refClass );
-
-    Logger::info( "{$refClass->getShortName()} View {/{$prefix}/{$controllerPrefix}}", LogContext::Controller );
-
-    foreach( Controller::getMethodsPublics( $refClass ) as $refMethod ){
-      $controllerPaths[] = $prefix;
-      $controllerPaths[] = $controllerPrefix;
-
-      foreach( Controller::getMiddlewaresFromMethod( $refMethod ) as $methodMiddleware ){
-        $controllerMiddlewares[] = $methodMiddleware;
-      }
-
-      $methdoPublicInstance = Controller::getMethodInstance(
-        $refMethod, \Websyspro\WorkerServer\Decorators\View::class
-      );
-
-      if( $methdoPublicInstance ){
-        $controllerPaths[] = Controller::getMethodPath( $methdoPublicInstance );
-
-        $this->registerViewRouter(
-          RequestMethod::GET->name,
-          Controller::getJoinPahs( $controllerPaths ),
-          Controller::getHandler( $refClass, $refMethod ),
-          Controller::getMiddlewares( $refMethod, $controllerMiddlewares )
-        );
-      }
-
-      $controllerPaths = [];
-    }
-
-    return $this;
-  }
   public function getRoutes(
   ): array {
     return array_keys(
@@ -555,25 +413,17 @@ extends AbstractWorkerServer
   ): mixed {
     if( $value instanceof Collection ){
       return array_map(
-        fn( $item ) => $this->resultNormalized( $item ),
-        $value->items
+        fn( $item ) => (
+          $this->resultNormalized(
+            $item
+          )
+        ), $value->items
       );
     }
 
-    if( $value instanceof EntityList ){
-      return array_map(
-        fn( $item ) => $this->resultNormalized( $item ),
-        $value->items
-      );
-    }
-
-    if( is_object( $value ) ){
-      if( $value instanceof \JsonSerializable ){
-        return $this->resultNormalized( $value->jsonSerialize() );
-      }
-
+    if( $value instanceof stdClass ){
       $normalized = new stdClass();
-      foreach( get_object_vars( $value ) as $key => $prop ){
+      foreach( $value as $key => $prop ){
         $camelKey = lcfirst( $key );
         $normalized->{ $camelKey } = $this->resultNormalized( $prop );
       }
@@ -582,7 +432,11 @@ extends AbstractWorkerServer
 
     if( is_array( $value ) ){
       return array_map(
-        fn( $item ) => $this->resultNormalized( $item ),
+        fn( $item ) => (
+          $this->resultNormalized( 
+            $item
+          )
+        ),
         $value
       );
     }
@@ -590,76 +444,19 @@ extends AbstractWorkerServer
     return $value;
   }
 
-  protected function handleRequestNotFoundError(
-    Request $request 
-  ): Response {
-    return Response::json( "404 - {$request->method} {$request->path} nao encontrado", 404 ); 
-  }  
-
-  protected function handleRequestInternalServerError(
-    ErrorException|Throwable $error 
-  ): Response {
-    Logger::error( "{$error->getMessage()} in {$error->getFile()}:{$error->getLine()}", LogContext::Controller );
-    return Response::json( "Internal Server Error", 500 ); 
-  }
-
   protected function handleRequest(
     Request $request
   ): Response {
     try {
-      // 1. serve assets estáticos por módulo: /{modulePrefix}/assets/*
-      $asset = $this->serveAsset( $request->path );
-      if( $asset !== null ){
-        return $asset;
-      }
-
-      // 2. tenta rotas de view (HTML)
-      $matchView = $this->matchViewRoute(
-        $request->method,
-        $request->path
-      );
-
-      if( $matchView !== null ){
-        [ $handler, $params, $middlewares ] = $matchView;
-
-        $nextHandler = function( Request $request ) use ( $handler, $params ): Response {
-          if( sizeof( $handler ) === 2 ){
-            [ $refClass, $refMethod ] = $handler;
-            $handler = [
-              Closure::fromCallable([
-                Container::make( $refClass ), $refMethod
-              ])
-            ];
-          }
-
-          [ $callableHandler ] = $handler;
-
-          ob_start();
-          $result = $callableHandler(
-            ...$this->resolveArgs(
-              $callableHandler,
-              $request->withParams( $params )
-            )
-          );
-          $output = ob_get_clean();
-
-          // se retornou string usa direto, senão usa o que foi impresso (App faz print)
-          $html = is_string( $result ) && $result !== "" ? $result : $output;
-
-          return Response::html( $html );
-        };
-
-        return $this->executeMiddlewareStack( $middlewares, $request, $nextHandler );
-      }
-
-      // 3. rotas de API (JSON)
       $match = $this->matchRoute(
         $request->method, 
         $request->path
       );
 
       if( $match === null ){
-        return $this->handleRequestNotFoundError( $request );
+        return Response::json(
+          "404 - {$request->method} {$request->path} nao encontrado", 404
+        );
       }
 
       [ $handler, $params, $middlewares 
@@ -702,9 +499,28 @@ extends AbstractWorkerServer
 
       return $this->executeMiddlewareStack( $middlewares, $request, $nextHandler );
     } catch( ErrorException $error) {
-      return $this->handleRequestInternalServerError( $error );
+      Logger::error( sprintf(
+        "%s in %s:%d",
+        $error->getMessage(),
+        $error->getFile(),
+        $error->getLine()
+      ), LogContext::Controller);
+
+      return Response::json([ 
+        "message" => "Internal Server Error"
+      ], 500 );
     } catch( Throwable $error ) {
-      return $this->handleRequestInternalServerError( $error );
+      Logger::error( sprintf(
+        "[%s] %s in %s:%d",
+        get_class( $error ),
+        $error->getMessage(),
+        $error->getFile(),
+        $error->getLine()
+      ), LogContext::Controller);
+
+      return Response::json([ 
+        "message" => "Internal Server Error"
+      ], 500 );
     }
   }
 }
