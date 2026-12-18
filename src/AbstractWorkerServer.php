@@ -30,7 +30,6 @@ use function strtolower;
 use function trim;
 use function time;
 use function getmypid;
-// use function shell_exec;
 use function pcntl_fork;
 use function pcntl_wait;
 use function sleep;
@@ -96,7 +95,6 @@ abstract class AbstractWorkerServer
       $this->host = $this->serverTools->host;
       $this->isWorker = $this->serverTools->isWorker;
       $this->workers = 1;
-      // max( 1, (int) shell_exec( "nproc" ));      
     }
 
     return null;
@@ -297,14 +295,17 @@ abstract class AbstractWorkerServer
       }
     }
 
-    $body          = file_get_contents( 'php://input' ) ?: '';
-    $contentType   = $_SERVER['CONTENT_TYPE'] ?? '';
-    $contentLength = strlen( $body );
+    // CONTENT_TYPE e CONTENT_LENGTH nao vem com prefixo HTTP_ no Apache/CGI
+    if( isset( $_SERVER['CONTENT_TYPE'] ) ){
+      $headers['content-type'] = $_SERVER['CONTENT_TYPE'];
+    }
 
-    // Monta buffer no formato que Request já sabe parsear
+    if( isset( $_SERVER['CONTENT_LENGTH'] ) ){
+      $headers['content-length'] = $_SERVER['CONTENT_LENGTH'];
+    }
+
+    $body      = file_get_contents( 'php://input' ) ?: '';
     $firstLine = "$method $uri HTTP/1.1";
-    $rawHeaders = "Content-Type: $contentType\r\nContent-Length: $contentLength";
-    $buffer     = "$firstLine\r\n$rawHeaders\r\n\r\n$body";
 
     $parsed = [
       "firstLine" => $firstLine,

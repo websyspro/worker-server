@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "258493e26e57904b4322eacac6df5ea7",
+    "content-hash": "bbd748949423e7c1c6034e39d1cfd057",
     "packages": [
         {
             "name": "websyspro/arrowtosql",
