@@ -136,6 +136,33 @@ abstract class AbstractWorkerServer
   }
 
   abstract protected function handleRequest( Request $request ): Response;
+
+  // Ponto unico de entrada (worker e Apache): responde o preflight
+  // OPTIONS e aplica os headers de CORS em todas as respostas
+  private function dispatch(
+    Request $request
+  ): Response {
+    $response = $request->method === "OPTIONS"
+      ? new Response( 204 )
+      : $this->handleRequest( $request );
+
+    return $this->applyCors( $request, $response );
+  }
+
+  private function applyCors(
+    Request $request,
+    Response $response
+  ): Response {
+    $origin = getenv( "API_CORS_ORIGIN" ) ?: "*";
+    $allowHeaders = $request->headers[ "access-control-request-headers" ]
+      ?? "Authorization, Content-Type, Accept, X-Requested-With";
+
+    return $response
+      ->setHeader( "Access-Control-Allow-Origin", $origin )
+      ->setHeader( "Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS" )
+      ->setHeader( "Access-Control-Allow-Headers", $allowHeaders )
+      ->setHeader( "Access-Control-Max-Age", "86400" );
+  }
   abstract public function getRoutes(): array;
 
   private function runWorker(
@@ -216,7 +243,7 @@ abstract class AbstractWorkerServer
 
           $connection = $request['headers']['connection'] ?? 'keep-alive';
           $keepAlive = strtolower($connection) !== 'close';
-          $response = $this->handleRequest(new Request($request));
+          $response = $this->dispatch(new Request($request));
 
           fwrite( $socket, $response->build( $keepAlive ));
 
@@ -316,7 +343,7 @@ abstract class AbstractWorkerServer
     ];
 
     $request  = new Request( $parsed );
-    $response = $this->handleRequest( $request );
+    $response = $this->dispatch( $request );
 
     // Envia response via Apache
     http_response_code( $response->getStatus() );
