@@ -86,6 +86,7 @@ abstract class AbstractWorkerServer
         maxRequests: (int) getenv( "API_MAX_REQUESTS" ),
         keepAliveTimeout: (int) getenv( "API_KEEP_ALIVE_TIME_OUT" ),
         isWorker: filter_var( getenv( "API_IS_WORKER" ), FILTER_VALIDATE_BOOLEAN ),
+        workers: (int) getenv( "API_WORKERS" ),
       );
 
       $this->keepAliveTimeout = $this->serverTools->keepAliveTimeout;
@@ -94,7 +95,7 @@ abstract class AbstractWorkerServer
       $this->port = $this->serverTools->port;
       $this->host = $this->serverTools->host;
       $this->isWorker = $this->serverTools->isWorker;
-      $this->workers = 1;
+      $this->workers = $this->serverTools->workers;
     }
 
     return null;
