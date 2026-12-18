@@ -30,7 +30,7 @@ use function strtolower;
 use function trim;
 use function time;
 use function getmypid;
-use function shell_exec;
+// use function shell_exec;
 use function pcntl_fork;
 use function pcntl_wait;
 use function sleep;
@@ -95,7 +95,8 @@ abstract class AbstractWorkerServer
       $this->port = $this->serverTools->port;
       $this->host = $this->serverTools->host;
       $this->isWorker = $this->serverTools->isWorker;
-      $this->workers = max( 1, (int) shell_exec( "nproc" ));      
+      $this->workers = 1;
+      // max( 1, (int) shell_exec( "nproc" ));      
     }
 
     return null;
